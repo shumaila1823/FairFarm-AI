@@ -1,14 +1,8 @@
-"""OCR and text extraction for receipt images and PDFs.
-
-Images require the Tesseract OCR executable plus pytesseract/Pillow.
-PDFs are first read as embedded text with pdfplumber; scanned pages are
-rendered and OCR'd when pdf2image and Poppler are installed.
-"""
+"""OCR and text extraction for receipt images and PDFs."""
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
-
 
 SUPPORTED_IMAGES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
 
@@ -21,7 +15,6 @@ def extract_text(file_path: str | Path, language: str = "eng") -> dict[str, Any]
     path = Path(file_path)
     if not path.exists() or not path.is_file():
         raise DocumentReadError(f"File does not exist: {path}")
-
     suffix = path.suffix.lower()
     if suffix in SUPPORTED_IMAGES:
         return _ocr_image(path, language)
@@ -34,19 +27,19 @@ def extract_text(file_path: str | Path, language: str = "eng") -> dict[str, Any]
 
 def _ocr_image(path: Path, language: str) -> dict[str, Any]:
     try:
-        from PIL import Image
+        from PIL import Image, ImageOps
         import pytesseract
     except ImportError as exc:
         raise DocumentReadError(
             "Image OCR dependencies are missing. Install requirements.txt (Pillow and pytesseract)."
         ) from exc
-
     try:
         with Image.open(path) as image:
-            text = pytesseract.image_to_string(image, lang=language)
+            prepared = ImageOps.exif_transpose(image).convert("RGB")
+            text = pytesseract.image_to_string(prepared, lang=language)
     except Exception as exc:
         raise DocumentReadError(
-            "Could not OCR this image. Check that Tesseract OCR is installed and the selected language data is available."
+            "Could not OCR this image. Check that Tesseract OCR and the selected language data are installed."
         ) from exc
     return {"text": text.strip(), "method": "tesseract_ocr", "pages": 1}
 
@@ -57,30 +50,35 @@ def _read_pdf(path: Path, language: str) -> dict[str, Any]:
     except ImportError as exc:
         raise DocumentReadError("PDF support is missing. Install pdfplumber.") from exc
 
-    page_texts: list[str] = []
     try:
         with pdfplumber.open(path) as pdf:
-            for page in pdf.pages:
-                page_texts.append((page.extract_text() or "").strip())
+            pages = [(page.extract_text() or "").strip() for page in pdf.pages]
     except Exception as exc:
         raise DocumentReadError(f"Could not read PDF: {exc}") from exc
 
-    text = "\n".join(t for t in page_texts if t).strip()
-    if text:
-        return {"text": text, "method": "pdf_text", "pages": len(page_texts)}
+    if not pages:
+        raise DocumentReadError("The PDF contains no readable pages.")
 
-    # Scanned PDF fallback: optional because Poppler is an OS dependency.
+    # Preserve embedded text and OCR only pages that appear to be scanned.
+    scanned_indexes = [i for i, text in enumerate(pages) if not text]
+    if not scanned_indexes:
+        return {"text": "\n".join(pages).strip(), "method": "pdf_text", "pages": len(pages)}
+
     try:
         from pdf2image import convert_from_path
         import pytesseract
-        images = convert_from_path(str(path))
-        text = "\n".join(pytesseract.image_to_string(img, lang=language) for img in images).strip()
-        return {"text": text, "method": "pdf_page_ocr", "pages": len(images)}
+        rendered = convert_from_path(str(path), first_page=1, last_page=len(pages))
+        if len(rendered) != len(pages):
+            raise RuntimeError("PDF renderer returned an unexpected page count.")
+        for index in scanned_indexes:
+            pages[index] = pytesseract.image_to_string(rendered[index], lang=language).strip()
+        method = "pdf_text+page_ocr" if any(pages[i] for i in scanned_indexes) else "pdf_page_ocr"
+        return {"text": "\n".join(pages).strip(), "method": method, "pages": len(pages)}
     except ImportError as exc:
         raise DocumentReadError(
-            "This PDF appears to be scanned. Install pdf2image and Tesseract, plus Poppler for your operating system, to OCR scanned PDFs."
+            "This PDF contains scanned pages. Install pdf2image and Tesseract, plus Poppler for your operating system."
         ) from exc
     except Exception as exc:
         raise DocumentReadError(
-            "Scanned PDF OCR failed. Check Tesseract language data and Poppler installation."
+            "Scanned PDF OCR failed. Check the Poppler installation, Tesseract executable, and language data."
         ) from exc

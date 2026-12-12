@@ -1,65 +1,78 @@
 # FairFarm AI — Document Intelligence
 
-This module converts farmer receipts and invoices into structured, reviewable transaction records.
+This package turns uploaded farm receipts and invoices into structured **draft transactions**. It performs OCR/text extraction, field extraction, expense classification, normalization, validation, and duplicate suggestions.
 
-## Responsibilities covered
+## Capabilities
 
-- Read text-based PDF receipts.
-- OCR image receipts (JPG, PNG, TIFF, BMP, WEBP).
-- OCR scanned PDFs when the optional PDF rendering dependencies are installed.
-- Extract likely date, supplier, total and line-item descriptions.
-- Classify common farm expenses.
-- Normalize transaction records.
-- Flag missing or inconsistent values.
-- Detect possible duplicate records without deleting anything.
-- Optionally use an LLM to interpret ambiguous text.
+- Image OCR for PNG, JPG/JPEG, TIFF, BMP, and WEBP using Tesseract.
+- Text extraction from digital PDFs and OCR of scanned PDF pages (including mixed PDFs).
+- English and any installed Tesseract language packs, including Urdu when `urd.traineddata` is installed.
+- Conservative extraction of dates, tentative supplier names, currencies, explicitly labelled totals, and line items.
+- Rule-based farm expense classification, with unknown items retained as `other`.
+- Normalization and validation of amounts, dates, quantities, transaction types, and currency codes.
+- Exact duplicate suggestions for review; nothing is automatically deleted or merged.
+- Optional LLM-assisted fallback for fields not found by deterministic extraction. It requires `OPENAI_API_KEY`; the LLM only fills gaps and all output remains unverified.
 
 ## Setup (Windows PowerShell)
 
-From the repository root:
+Install Python dependencies:
 
 ```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
-For image OCR, install the Tesseract OCR application separately and ensure its executable is on PATH. Install the language data required by your receipts. For scanned PDFs, install Poppler as required by pdf2image.
+Install the Tesseract OCR application separately and ensure `tesseract.exe` is on PATH. For scanned PDFs, install Poppler and add its `bin` directory to PATH. Install the Urdu trained data file if you intend to process Urdu receipts.
 
-## Quick use
+## Usage
+
+Run from the repository root:
 
 ```python
 from document_ai import process_document
 
 result = process_document(
-    "sample_data/receipts/fertilizer_bill.jpg",
+    "data/receipt.jpg",
     farm_id="FARM-001",
-    season="2026",
+    season="2026-Kharif",
+    ocr_language="eng+urd",
 )
-
 print(result["receipt_summary"])
-for row in result["transactions"]:
-    print(row["data"])
-    print(row["validation"])
+for draft in result["transactions"]:
+    print(draft["data"])
+    print(draft["validation"])
+    print(draft["possible_duplicate_indexes"])
 ```
 
-For Urdu text, pass an installed Tesseract language code such as `urd` (the Urdu trained data must be installed): `process_document(path, ocr_language="eng+urd")`.
+Pass existing verified transactions to identify exact duplicate candidates:
 
-## Optional LLM helper
+```python
+result = process_document(
+    "data/receipt.pdf",
+    existing_transactions=verified_transactions,
+)
+```
 
-Set `OPENAI_API_KEY` and optionally `FAIRFARM_LLM_MODEL`. Then call `interpret_receipt_text(raw_text)` from `document_ai.llm_processor`. The LLM is optional; the OCR and rule-based pipeline can run without an API key.
+Set `use_llm=False` to disable the optional LLM fallback. The core pipeline works without an API key.
 
-## Important data-quality rule
+## Output contract
 
-OCR output is a draft, not confirmed financial data. The pipeline always marks the document for user review. The farmer must verify and correct the extracted values before the records are used for profit/loss analysis. This module does not decide whether a purchase was wasteful; the financial engine performs that analysis using verified records and relevant farm context.
+Each transaction draft includes normalized `data`, a `validation` result, and indexes of possible duplicate records. The top-level result includes OCR method, page count, raw extracted text, document fingerprint, receipt summary, and status.
 
-## Tests
+The pipeline always returns `status="needs_user_verification"` and `can_save=False`. It does not connect to or write to a database. The application must display the original document alongside extracted fields and require the farmer to correct and confirm the draft before persistence.
+
+## Data-quality and financial safeguards
+
+- OCR output is not verified financial data.
+- A grand total is only extracted when an explicit total label is present; the largest number is never assumed to be the total.
+- A high expense is not automatically a loss or waste.
+- Unclassified line items are preserved for correction, not silently discarded.
+- Duplicate matches are suggestions only.
+- Actual profit requires sales/revenue records in addition to expenses.
+
+## Testing
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-## Output contract
-
-Each transaction follows the shared FairFarm data structure: transaction_date, description, category, transaction_type, quantity, unit, unit_price, amount, currency, supplier, farm_id, season, verification_status, and source_document.
+The automated tests mock OCR and the optional LLM. They validate extraction logic and pipeline behavior, but do not replace a real-device test with installed Tesseract, language packs, and Poppler.
