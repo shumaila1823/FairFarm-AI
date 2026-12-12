@@ -3,7 +3,11 @@ CREATE TABLE IF NOT EXISTS farms (
   farm_id TEXT PRIMARY KEY, farm_name TEXT NOT NULL, land_acres REAL, location TEXT
 );
 CREATE TABLE IF NOT EXISTS seasons (
-  farm_id TEXT NOT NULL, season TEXT NOT NULL, crop_name TEXT,
+  farm_id TEXT NOT NULL,
+  season TEXT NOT NULL,
+  crop_name TEXT,
+  start_date TEXT,
+  end_date TEXT,
   PRIMARY KEY (farm_id, season),
   FOREIGN KEY (farm_id) REFERENCES farms(farm_id)
 );
@@ -18,6 +22,19 @@ CREATE TABLE IF NOT EXISTS transactions (
 );
 CREATE INDEX IF NOT EXISTS idx_transactions_farm_season
 ON transactions(farm_id, season);
+CREATE TABLE IF NOT EXISTS sales (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  farm_id TEXT NOT NULL,
+  season TEXT NOT NULL,
+  sale_date TEXT,
+  crop_name TEXT,
+  quantity REAL,
+  unit TEXT,
+  unit_price REAL,
+  total_amount REAL NOT NULL CHECK(total_amount >= 0),
+  buyer TEXT,
+  FOREIGN KEY (farm_id) REFERENCES farms(farm_id)
+);
 CREATE TABLE IF NOT EXISTS production (
   id INTEGER PRIMARY KEY AUTOINCREMENT, farm_id TEXT NOT NULL, season TEXT NOT NULL,
   crop_name TEXT NOT NULL, quantity REAL NOT NULL, unit TEXT,
