@@ -9,7 +9,7 @@ type DashboardData = {
   possible_losses: { type: string; severity: string; explanation: string }[];
   recommendations: string[];
 };
-type ReceiptDraft = { transaction_date: string | null; supplier: string | null; total_amount: number | null; items: {description:string;category:string;amount:number}[]; raw_text:string };
+type ReceiptDraft = { transaction_date: string | null; supplier: string | null; total_amount: number | null; items: {description:string;category:string;amount:number}[]; raw_text:string; source_name:string };
 type CompareResult = { current_cost:number; alternatives:{name:string;cost:number;feasible:boolean;estimated_saving:number|null;saving_percent:number|null;reasons_not_feasible:string[];assumptions:string[]}[]; best_feasible_option:{name:string;cost:number;estimated_saving:number|null;saving_percent:number|null}|null; note:string };
 
 export default function Home() {
@@ -208,3 +208,4 @@ export default function Home() {
     </main>
   );
 }
+
