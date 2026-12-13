@@ -5,3 +5,16 @@ __pycache__/
 venv/
 .env
 data/*.db
+
+# Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+
+# Environment variables and secrets
+.env*
+!.env.example
+frontend/.env*
+
+# Vercel local configuration
+.vercel/
